@@ -83,6 +83,10 @@ Exit codes: `0` ran, `1` aborted, `2` automation disabled, `3` another run holds
    manually from the dashboard: the check compares the **last 10 digits**, so a
    manual send logged as `9876543210` matches the cron's `919876543210` (and
    formatted `+91 …` rows) instead of being repeated by the next slot.
+   The lookup runs **once per bucket**, not per customer: it loads the recent
+   recipients with an index-friendly query (`template_name`, `status`,
+   `sent_at` are all indexed) and the phone matching happens in memory, so no
+   `RIGHT()`/`REPLACE()` scan of `whatsapp_campaign_logs` is needed.
 4. **`logs/automation.lock`** — non-blocking `flock`, so two runs never overlap.
 5. Sends go through `WhatsAppService.send_template(..., skip_duplicate_check=True)`
    so the old 24-hour guard doesn't block the evening run; the slot + dedupe

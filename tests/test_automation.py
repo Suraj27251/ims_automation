@@ -160,24 +160,17 @@ def test_job_specs_cover_expected_buckets():
 # ------------------------------------------- dedupe across phone formats
 
 class LogFakeCursor:
-    """Answers the dedupe COUNT by matching the last 10 digits, like MySQL."""
+    """Returns the logged mobiles for the preload query, like MySQL."""
 
     def __init__(self, logged_mobiles):
         self.logged_mobiles = logged_mobiles
         self.queries = []
-        self._row = None
 
     def execute(self, sql, params=None):
         self.queries.append((" ".join(sql.split()), params))
-        core = params[0]
-        matches = sum(
-            1 for mobile in self.logged_mobiles
-            if "".join(ch for ch in mobile if ch.isdigit())[-10:] == core
-        )
-        self._row = {"cnt": matches}
 
-    def fetchone(self):
-        return self._row
+    def fetchall(self):
+        return [{"mobile": mobile} for mobile in self.logged_mobiles]
 
 
 @contextlib.contextmanager
@@ -185,43 +178,48 @@ def _fake_db(cursor):
     yield cursor
 
 
-def _with_logs(monkeypatch, logged_mobiles):
+def _recent(monkeypatch, logged_mobiles, template="recharge_today1", hours=6):
     cursor = LogFakeCursor(logged_mobiles)
     monkeypatch.setattr(
         database, "get_db_cursor",
         lambda config, dictionary=True: _fake_db(cursor),
     )
-    return cursor
+    return cursor, automation._recent_senders(None, template, hours)
+
+
+def test_recent_senders_uses_one_indexed_lookup(monkeypatch):
+    cursor, recent = _recent(monkeypatch, ["9876543210", "919123456789"])
+
+    assert recent == {"9876543210", "9123456789"}
+    assert len(cursor.queries) == 1
+    sql, params = cursor.queries[0]
+    # No function wrapped around the indexed column.
+    assert "RIGHT(" not in sql and "REPLACE(" not in sql
+    assert "template_name = %s" in sql and "status = 'sent'" in sql
+    assert params[0] == "recharge_today1"
 
 
 def test_manual_send_is_deduped_against_cron_phone_format(monkeypatch):
-    """A dashboard send logs 10 digits; the cron checks 91XXXXXXXXXX."""
-    cursor = _with_logs(monkeypatch, ["9876543210"])
+    """A dashboard send logs 10 digits; the cron holds 91XXXXXXXXXX."""
+    _, recent = _recent(monkeypatch, ["9876543210"])
 
-    assert automation._already_sent_recently(
-        None, "919876543210", "recharge_today1", 6) is True
-
-    sql, params = cursor.queries[0]
-    assert params[0] == "9876543210"
-    assert "RIGHT(" in sql and "REPLACE(" in sql
+    assert automation._already_sent_recently("919876543210", recent) is True
 
 
 def test_formatted_manual_send_is_also_deduped(monkeypatch):
-    _with_logs(monkeypatch, ["+91 98765-43210"])
+    _, recent = _recent(monkeypatch, ["+91 98765-43210"], template="pack_expiry_alert")
 
-    assert automation._already_sent_recently(
-        None, "919876543210", "pack_expiry_alert", 6) is True
+    assert automation._already_sent_recently("919876543210", recent) is True
 
 
 def test_dedupe_ignores_other_customers(monkeypatch):
-    _with_logs(monkeypatch, ["9123456789"])
+    _, recent = _recent(monkeypatch, ["9123456789"])
 
-    assert automation._already_sent_recently(
-        None, "919876543210", "recharge_today1", 6) is False
+    assert automation._already_sent_recently("919876543210", recent) is False
 
 
 def test_dedupe_without_usable_phone_never_matches(monkeypatch):
-    cursor = _with_logs(monkeypatch, ["9876543210"])
+    _, recent = _recent(monkeypatch, ["9876543210"])
 
-    assert automation._already_sent_recently(None, "", "recharge_today1", 6) is False
-    assert cursor.queries == []
+    assert automation._already_sent_recently("", recent) is False
+    assert automation._already_sent_recently(None, recent) is False

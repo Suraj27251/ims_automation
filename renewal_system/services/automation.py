@@ -290,39 +290,44 @@ def _phone_core(mobile) -> str:
     return digits[-10:] if len(digits) >= 10 else digits
 
 
-def _already_sent_recently(config, mobile: str, template_name: str, hours: int) -> bool:
-    """True when this customer got this template within the last `hours`.
+def _recent_senders(config, template_name: str, hours: int) -> set:
+    """10-digit numbers that already received this template recently.
+
+    One indexed lookup per bucket — ``template_name``, ``status`` and
+    ``sent_at`` are all indexed on ``whatsapp_campaign_logs`` — instead of a
+    formatting-function scan of the whole log table for every customer.
 
     Covers manual sends made from the dashboard as well as earlier cron runs,
     so enabling automation cannot double-message someone an operator just
     messaged.
 
     Manual sends log the raw mobile stored on the renewal record (usually
-    10 digits) while the cron logs the ``91``-prefixed form handed to the API.
-    Comparing the last 10 digits on both sides makes those match, so a manual
-    send is not repeated by the next cron slot. Formatting characters are
-    stripped in SQL because older rows may contain ``+``/spaces/dashes.
+    10 digits) while the cron logs the ``91``-prefixed form handed to the API,
+    and older rows may carry ``+``/spaces/dashes. Matching happens here on the
+    last 10 digits so all of those forms dedupe against each other.
     """
     from renewal_system.models.database import get_db_cursor
-
-    core = _phone_core(mobile)
-    if not core:
-        return False
 
     cutoff = datetime.now() - timedelta(hours=max(1, hours))
     with get_db_cursor(config) as cursor:
         cursor.execute(
             """
-            SELECT COUNT(*) AS cnt FROM whatsapp_campaign_logs
-            WHERE RIGHT(REPLACE(REPLACE(REPLACE(COALESCE(mobile, ''), ' ', ''), '-', ''), '+', ''), 10) = %s
-              AND template_name = %s
+            SELECT DISTINCT mobile FROM whatsapp_campaign_logs
+            WHERE template_name = %s
               AND status = 'sent'
               AND sent_at > %s
             """,
-            (core, template_name, cutoff),
+            (template_name, cutoff),
         )
-        row = cursor.fetchone()
-    return bool(row and row["cnt"] > 0)
+        rows = cursor.fetchall()
+
+    return {core for core in (_phone_core(row.get("mobile")) for row in rows) if core}
+
+
+def _already_sent_recently(mobile, recent_senders: set) -> bool:
+    """True when this customer is in the preloaded recent-sender set."""
+    core = _phone_core(mobile)
+    return bool(core) and core in recent_senders
 
 
 def _claim_dispatch(config, run_day: date, slot: str, template_name: str,
@@ -527,6 +532,12 @@ def run_job(config, job_name: str, dry_run: bool = False, limit: int = None) -> 
                 "Bucket %s: template=%s window=%s..%s targets=%d",
                 key, template_name, window[0], window[-1], len(records),
             )
+            recent_senders = _recent_senders(
+                config, template_name, config.AUTO_DEDUPE_HOURS)
+            logger.info(
+                "Bucket %s: dedupe window %dh already covered %d numbers",
+                key, config.AUTO_DEDUPE_HOURS, len(recent_senders),
+            )
             if dry_run:
                 logger.info("Bucket %s: dry run - no claims, no sends", key)
 
@@ -548,8 +559,7 @@ def run_job(config, job_name: str, dry_run: bool = False, limit: int = None) -> 
                                    record.get("id"), record.get("mobile"))
                     continue
 
-                if _already_sent_recently(config, mobile, template_name,
-                                          config.AUTO_DEDUPE_HOURS):
+                if _already_sent_recently(mobile, recent_senders):
                     _skip(bucket, "recently_sent")
                     logger.info("Skipping %s: %s already sent within %dh",
                                 mobile, template_name, config.AUTO_DEDUPE_HOURS)
