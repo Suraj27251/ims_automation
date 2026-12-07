@@ -391,3 +391,33 @@ This confirms environment variables are being read correctly.
 | 7 | Test manually | SSH Terminal |
 | 8 | Create cron job | cPanel → Cron Jobs |
 | 9 | (Optional) MySQL setup | MySQL Databases + phpMyAdmin |
+
+---
+
+## Automated WhatsApp reminders (optional)
+
+The campaign app can send renewal reminders by itself every day. This is a
+separate cron job from the 06:00 data fetch above — **keep the fetch job**, the
+reminder jobs read the rows it produces.
+
+Add three more cron jobs (times in IST; `cron_automation.sh` forces the
+`AUTOMATION_TIMEZONE` before importing the app):
+
+```bash
+0 9  * * * /bin/bash /home/YOUR_USERNAME/public_html/ims_automation/cron_automation.sh today-am
+0 18 * * * /bin/bash /home/YOUR_USERNAME/public_html/ims_automation/cron_automation.sh today-pm
+0 10 * * * /bin/bash /home/YOUR_USERNAME/public_html/ims_automation/cron_automation.sh daily
+```
+
+Before enabling, add the `AUTOMATION_*` variables listed in `.env.example`
+(keep `AUTOMATION_ENABLED=false`) and run a dry run over SSH:
+
+```bash
+source /home/YOUR_USERNAME/virtualenv/public_html/ims_automation/3.13/bin/activate
+cd /home/YOUR_USERNAME/public_html/ims_automation
+python send_automated.py --job daily --dry-run
+```
+
+Then set `AUTOMATION_ENABLED=true`. Full details, template mapping, safety
+rules and troubleshooting: **[AUTOMATION.md](AUTOMATION.md)**. Logs go to
+`logs/automation.log`.

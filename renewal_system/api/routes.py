@@ -319,6 +319,7 @@ def bulk_send():
     """
     from renewal_system.services.whatsapp import WhatsAppService, WhatsAppError
     from renewal_system.services.classifier import CATEGORIES
+    from renewal_system.services.automation import build_template_params
     from renewal_system.services.operator_log import log_action
     from renewal_system.models.database import get_db_cursor
 
@@ -359,27 +360,8 @@ def bulk_send():
         cat_info = CATEGORIES.get(category, CATEGORIES["upcoming"])
         template_name = cat_info["template"]
 
-        # Build params based on template requirements
-        # recharge_today1: {{1}}=name, {{2}}=plan_name
-        # pack_expiry_alert: {{1}}=name, {{2}}=plan_name, {{3}}=expiry_date
-        # expiry_to_date: {{1}}=plan_name, {{2}}=expiry_date
-        plan_display = WhatsAppService.format_plan_name(record.get("plan_name", ""))
-        if template_name == "recharge_today1":
-            params = [
-                record.get("customer_name", "Customer"),
-                plan_display,
-            ]
-        elif template_name == "expiry_to_date":
-            params = [
-                plan_display,
-                str(record.get("expiry_date", "")),
-            ]
-        else:
-            params = [
-                record.get("customer_name", "Customer"),
-                plan_display,
-                str(record.get("expiry_date", "")),
-            ]
+        # Placeholder order lives in services.automation.build_template_params
+        params = build_template_params(record, template_name)
 
         try:
             wa_service.send_template(

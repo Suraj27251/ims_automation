@@ -145,6 +145,43 @@ CREATE TABLE IF NOT EXISTS whatsapp_campaign_logs (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 """
 
+AUTOMATION_RUNS_TABLE = """
+CREATE TABLE IF NOT EXISTS automation_runs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    run_date DATE NOT NULL,
+    job_name VARCHAR(50) NOT NULL,
+    status VARCHAR(20) DEFAULT 'running',
+    targets INT DEFAULT 0,
+    sent INT DEFAULT 0,
+    failed INT DEFAULT 0,
+    skipped INT DEFAULT 0,
+    error_message TEXT NULL,
+    started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    finished_at TIMESTAMP NULL,
+    UNIQUE KEY unique_run (run_date, job_name),
+    INDEX idx_run_date (run_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+"""
+
+AUTOMATION_DISPATCH_TABLE = """
+CREATE TABLE IF NOT EXISTS automation_dispatch (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    run_date DATE NOT NULL,
+    slot VARCHAR(20) NOT NULL,
+    template_name VARCHAR(100) NOT NULL,
+    renewal_id INT,
+    account_id VARCHAR(100),
+    mobile VARCHAR(20) NOT NULL,
+    status VARCHAR(20) DEFAULT 'pending',
+    whatsapp_message_id VARCHAR(255) NULL,
+    error_message TEXT NULL,
+    claimed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY unique_dispatch (run_date, slot, template_name, mobile),
+    INDEX idx_run_date (run_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+"""
+
 OPERATOR_ACTIONS_TABLE = """
 CREATE TABLE IF NOT EXISTS operator_actions (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -202,6 +239,8 @@ def init_tables(config):
         cursor.execute(RENEWAL_RECORDS_TABLE)
         cursor.execute(WHATSAPP_CAMPAIGN_LOGS_TABLE)
         cursor.execute(OPERATOR_ACTIONS_TABLE)
+        cursor.execute(AUTOMATION_RUNS_TABLE)
+        cursor.execute(AUTOMATION_DISPATCH_TABLE)
 
         # Normalize collation across all tables to avoid mismatch errors
         tables = ["renewal_records", "whatsapp_campaign_logs", "operator_actions"]
@@ -252,3 +291,11 @@ def init_tables(config):
             pass  # Index already exists
 
         logger.info("All renewal campaign tables initialized.")
+
+
+def init_automation_tables(config):
+    """Create only the tables used by the automated reminder cron jobs."""
+    with get_db_cursor(config, dictionary=False) as cursor:
+        cursor.execute(AUTOMATION_RUNS_TABLE)
+        cursor.execute(AUTOMATION_DISPATCH_TABLE)
+    logger.info("Automation tables initialized.")
