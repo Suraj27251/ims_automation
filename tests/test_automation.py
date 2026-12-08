@@ -119,6 +119,21 @@ def test_upcoming_bucket_looks_ahead_configured_days():
     assert params == [today, date(2026, 1, 10), 100]
 
 
+@pytest.mark.parametrize("job,moment,expected", [
+    ("today-am", datetime(2026, 12, 8, 9, 0), True),
+    ("today-am", datetime(2026, 12, 8, 8, 0), False),
+    ("today-am", datetime(2026, 12, 8, 10, 0), False),
+    ("today-pm", datetime(2026, 12, 8, 18, 0), True),
+    ("today-pm", datetime(2026, 12, 8, 17, 0), False),
+    ("daily", datetime(2026, 12, 8, 10, 0), True),
+    ("daily", datetime(2026, 12, 8, 9, 0), False),
+    ("all", datetime(2026, 12, 8, 3, 0), True),
+])
+def test_job_window_accepts_only_the_ist_send_hour(job, moment, expected):
+    """Cron fires on a DST host clock; only the IST-correct trigger may send."""
+    assert automation.in_job_window(job, moment) is expected
+
+
 def test_target_params_rejects_unknown_bucket():
     with pytest.raises(ValueError):
         _target_params("bogus", FakeConfig(), date(2026, 1, 7))

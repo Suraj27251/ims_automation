@@ -59,6 +59,19 @@ JOB_SPECS = {
     ],
 }
 
+# IST send window per job, as (hour, minute) pairs.
+#
+# Cron fires on the host clock, which here is America/New_York (UTC-5/-4) and
+# observes DST, while IST is a fixed UTC+5:30. A fixed cron hour therefore
+# drifts by an hour for most of the year, so each job is triggered twice and
+# only the run landing inside this IST window actually sends.
+JOB_WINDOWS = {
+    JOB_TODAY_AM: ((8, 45), (9, 45)),    # 09:00 IST
+    JOB_TODAY_PM: ((17, 45), (18, 45)),  # 18:00 IST
+    JOB_DAILY: ((9, 45), (10, 45)),      # 10:00 IST
+}
+
+
 # Placeholder order per template: {{1}}, {{2}}, {{3}} ...
 TEMPLATE_PARAMS = {
     "recharge_today": ("customer_name", "plan"),
@@ -67,6 +80,21 @@ TEMPLATE_PARAMS = {
     "pack_expiry_alert": ("customer_name", "plan", "expiry"),
     "recharge_reminder": ("customer_name", "plan", "expiry"),
 }
+
+
+def in_job_window(job_name: str, moment: datetime = None) -> bool:
+    """True when ``moment`` (IST wall clock) is inside the job's send window.
+
+    Used by the cron wrapper (``AUTOMATION_WINDOW_GUARD=1``) so the trigger
+    that lands an hour off during DST is skipped instead of sending early.
+    """
+    window = JOB_WINDOWS.get(job_name)
+    if window is None:
+        return True
+    moment = moment or datetime.now()
+    minutes = moment.hour * 60 + moment.minute
+    (start_h, start_m), (end_h, end_m) = window
+    return start_h * 60 + start_m <= minutes <= end_h * 60 + end_m
 
 
 # ============================================================

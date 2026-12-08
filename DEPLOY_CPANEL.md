@@ -400,14 +400,25 @@ The campaign app can send renewal reminders by itself every day. This is a
 separate cron job from the 06:00 data fetch above — **keep the fetch job**, the
 reminder jobs read the rows it produces.
 
-Add three more cron jobs (times in IST; `cron_automation.sh` forces the
-`AUTOMATION_TIMEZONE` before importing the app):
+Add six more cron jobs. Cron times are **server time**: on a host using
+`America/New_York` (UTC-5, DST) IST is 10h30m ahead, so each job is triggered
+twice and `cron_automation.sh` (`AUTOMATION_WINDOW_GUARD=1`) sends only from
+the trigger that lands inside the job's IST window:
 
 ```bash
-0 9  * * * /bin/bash /home/YOUR_USERNAME/public_html/ims_automation/cron_automation.sh today-am
-0 18 * * * /bin/bash /home/YOUR_USERNAME/public_html/ims_automation/cron_automation.sh today-pm
-0 10 * * * /bin/bash /home/YOUR_USERNAME/public_html/ims_automation/cron_automation.sh daily
+# today-am -> 09:00 IST (winter, then daylight time)
+30 22 * * * /bin/bash /home/YOUR_USERNAME/public_html/ims_automation/cron_automation.sh today-am
+30 23 * * * /bin/bash /home/YOUR_USERNAME/public_html/ims_automation/cron_automation.sh today-am
+# today-pm -> 18:00 IST
+30 7  * * * /bin/bash /home/YOUR_USERNAME/public_html/ims_automation/cron_automation.sh today-pm
+30 8  * * * /bin/bash /home/YOUR_USERNAME/public_html/ims_automation/cron_automation.sh today-pm
+# daily -> 10:00 IST
+30 23 * * * /bin/bash /home/YOUR_USERNAME/public_html/ims_automation/cron_automation.sh daily
+30 0  * * * /bin/bash /home/YOUR_USERNAME/public_html/ims_automation/cron_automation.sh daily
 ```
+
+On a server whose clock is already IST, use one line each at `0 9`, `0 18`
+and `0 10` instead. Check with `date` before adding them.
 
 Before enabling, add the `AUTOMATION_*` variables listed in `.env.example`
 (keep `AUTOMATION_ENABLED=false`) and run a dry run over SSH:

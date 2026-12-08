@@ -30,15 +30,32 @@ before and 3 days after it.
 
 ## Crontab (cPanel → Cron Jobs)
 
+The host these jobs run on uses `America/New_York` (UTC-5, with daylight
+saving), while IST is a fixed UTC+5:30 — **10h30m ahead**. Each job is
+therefore triggered twice and `cron_automation.sh` sets
+`AUTOMATION_WINDOW_GUARD=1`, so only the run that lands inside the job's IST
+window actually sends (`in_job_window` in `automation.py`).
+
 ```cron
-0 9  * * * /bin/bash /home/countrylinks/public_html/ims_automation/cron_automation.sh today-am
-0 18 * * * /bin/bash /home/countrylinks/public_html/ims_automation/cron_automation.sh today-pm
-0 10 * * * /bin/bash /home/countrylinks/public_html/ims_automation/cron_automation.sh daily
+# today-am -> 09:00 IST
+30 22 * * * /bin/bash /home/countrylinks/public_html/ims_automation/cron_automation.sh today-am
+30 23 * * * /bin/bash /home/countrylinks/public_html/ims_automation/cron_automation.sh today-am
+# today-pm -> 18:00 IST
+30 7  * * * /bin/bash /home/countrylinks/public_html/ims_automation/cron_automation.sh today-pm
+30 8  * * * /bin/bash /home/countrylinks/public_html/ims_automation/cron_automation.sh today-pm
+# daily -> 10:00 IST
+30 23 * * * /bin/bash /home/countrylinks/public_html/ims_automation/cron_automation.sh daily
+30 0  * * * /bin/bash /home/countrylinks/public_html/ims_automation/cron_automation.sh daily
 ```
 
-Cron runs on server time. The script sets `TZ` to `AUTOMATION_TIMEZONE`
-before importing the app, so "today" is always IST regardless of the host
-clock. If your server is already IST, set the cron times as above.
+The first hour of each pair is the winter (EST) trigger, the second the
+daylight (EDT) one; the guard makes the other one a no-op, and
+`automation_runs` would block a second send for the same day anyway.
+
+Cron runs on server time. The script also sets `TZ` to `AUTOMATION_TIMEZONE`
+before importing the app, so "today" is always the IST date regardless of the
+host clock. On a server that is already IST, use a single trigger each at
+`0 9`, `0 18` and `0 10` and leave the guard on.
 
 ## Configuration (`.env`)
 

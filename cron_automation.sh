@@ -2,13 +2,22 @@
 # ============================================================
 # IMS Automated Renewal Reminders - cPanel cron wrapper
 #
-# Crontab (times are server time; the script also forces IST):
-#   0 9  * * * /bin/bash /home/countrylinks/public_html/ims_automation/cron_automation.sh today-am
-#   0 18 * * * /bin/bash /home/countrylinks/public_html/ims_automation/cron_automation.sh today-pm
-#   0 10 * * * /bin/bash /home/countrylinks/public_html/ims_automation/cron_automation.sh daily
+# Crontab (times are SERVER time; the host is America/New_York, i.e. UTC-5
+# with DST, so IST (UTC+5:30) is 10h30m ahead and each job is triggered twice.
+# AUTOMATION_WINDOW_GUARD below makes only the run that lands inside the
+# job's IST window (09:00 / 18:00 / 10:00) send:
+#   30 22 * * * /bin/bash .../cron_automation.sh today-am    # 09:00 IST winter
+#   30 23 * * * /bin/bash .../cron_automation.sh today-am    # 09:00 IST DST
+#   30 7  * * * /bin/bash .../cron_automation.sh today-pm    # 18:00 IST winter
+#   30 8  * * * /bin/bash .../cron_automation.sh today-pm    # 18:00 IST DST
+#   30 23 * * * /bin/bash .../cron_automation.sh daily       # 10:00 IST winter
+#   30 0  * * * /bin/bash .../cron_automation.sh daily       # 10:00 IST DST
 # ============================================================
 
 set -u
+
+# Only send from the trigger that lands on the intended IST time.
+export AUTOMATION_WINDOW_GUARD=1
 
 PROJECT_DIR="/home/countrylinks/public_html/ims_automation"
 VENV_ACTIVATE="/home/countrylinks/virtualenv/public_html/ims_automation/3.13/bin/activate"

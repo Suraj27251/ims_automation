@@ -99,6 +99,17 @@ def main(argv=None):
                      "Set AUTOMATION_ENABLED=true in .env to enable.")
         return 2
 
+    # Cron fires on the host clock (America/New_York here, which observes DST)
+    # while the schedule must land at 09:00 / 18:00 / 10:00 IST. The wrapper
+    # triggers each job twice and sets this guard, so only the trigger inside
+    # the job's IST window sends.
+    if os.environ.get("AUTOMATION_WINDOW_GUARD") == "1" and not args.dry_run:
+        from renewal_system.services.automation import in_job_window
+        if not in_job_window(args.job):
+            logger.info("Outside the %s IST send window (now %s IST) - "
+                        "skipping this trigger.", args.job, time.strftime("%H:%M"))
+            return 0
+
     lock_handle = None
     if not args.dry_run:
         lock_handle = _acquire_lock()
