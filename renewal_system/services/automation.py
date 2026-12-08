@@ -82,6 +82,17 @@ TEMPLATE_PARAMS = {
 }
 
 
+def _ist_now() -> datetime:
+    """Current IST wall-clock time, whatever TZ the caller's process has."""
+    try:
+        from zoneinfo import ZoneInfo
+
+        name = os.environ.get("AUTOMATION_TIMEZONE") or "Asia/Kolkata"
+        return datetime.now(ZoneInfo(name)).replace(tzinfo=None)
+    except Exception:  # pragma: no cover - tzdata unavailable
+        return datetime.now()
+
+
 def in_job_window(job_name: str, moment: datetime = None) -> bool:
     """True when ``moment`` (IST wall clock) is inside the job's send window.
 
@@ -91,7 +102,7 @@ def in_job_window(job_name: str, moment: datetime = None) -> bool:
     window = JOB_WINDOWS.get(job_name)
     if window is None:
         return True
-    moment = moment or datetime.now()
+    moment = moment or _ist_now()
     minutes = moment.hour * 60 + moment.minute
     (start_h, start_m), (end_h, end_m) = window
     return start_h * 60 + start_m <= minutes <= end_h * 60 + end_m
