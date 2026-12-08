@@ -305,19 +305,24 @@ def _recent_senders(config, template_name: str, hours: int) -> set:
     10 digits) while the cron logs the ``91``-prefixed form handed to the API,
     and older rows may carry ``+``/spaces/dashes. Matching happens here on the
     last 10 digits so all of those forms dedupe against each other.
+
+    The window is evaluated by MySQL (``NOW() - INTERVAL %s HOUR``) on purpose:
+    the CLI runs in IST while the MySQL session clock is the server's own zone
+    (EST on cPanel), so a Python datetime compared against ``sent_at`` lands
+    hours away from the column and the guard silently never matches.
     """
     from renewal_system.models.database import get_db_cursor
 
-    cutoff = datetime.now() - timedelta(hours=max(1, hours))
+    window = max(1, int(hours))
     with get_db_cursor(config) as cursor:
         cursor.execute(
             """
             SELECT DISTINCT mobile FROM whatsapp_campaign_logs
             WHERE template_name = %s
               AND status = 'sent'
-              AND sent_at > %s
+              AND sent_at > NOW() - INTERVAL %s HOUR
             """,
-            (template_name, cutoff),
+            (template_name, window),
         )
         rows = cursor.fetchall()
 

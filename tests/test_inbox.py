@@ -66,12 +66,12 @@ class FakeCursor:
                 "phone": params[0],
                 "customer_name": params[1],
                 "last_message": params[2],
-                "last_message_at": "NOW",
+                "last_message_at": params[3],
                 "last_customer_message_at": None,
                 "unread_count": 0,
                 "needs_human": 0,
                 "opted_out": 0,
-                "updated_at": "NOW",
+                "updated_at": params[4],
             })
             self.lastrowid = new_id
 
@@ -97,10 +97,10 @@ class FakeCursor:
             self.lastrowid = new_id
 
         elif sql.startswith("UPDATE whatsapp_conversations SET last_message"):
-            match = next(c for c in self.conversations if c["id"] == params[1])
+            match = next(c for c in self.conversations if c["id"] == params[3])
             match["last_message"] = params[0]
-            match["last_message_at"] = "NOW"
-            match["updated_at"] = "NOW"
+            match["last_message_at"] = params[1]
+            match["updated_at"] = params[2]
 
         else:  # pragma: no cover - guards against SQL drift
             raise AssertionError(f"unexpected SQL: {sql}")
@@ -198,8 +198,12 @@ def test_reuses_existing_conversation_and_refreshes_sidebar(cursor):
     assert len(cursor.conversations) == 1          # no duplicate sidebar row
     conv = cursor.conversations[0]
     assert conv["last_message"] == "Reminder text"
-    assert conv["last_message_at"] == "NOW"
-    assert conv["updated_at"] == "NOW"
+    # The preview is written on the inbox app's clock (IST wall clock), not on
+    # the MySQL session clock, so the row sorts where the inbox expects it.
+    assert isinstance(conv["last_message_at"], datetime)
+    assert conv["last_message_at"] == conv["updated_at"]
+    expected = datetime.now(inbox._INBOX_TZ).replace(tzinfo=None)
+    assert abs((conv["last_message_at"] - expected).total_seconds()) < 120
     # Outbound reminders must not disturb these three.
     assert conv["unread_count"] == 3
     assert conv["needs_human"] == 1

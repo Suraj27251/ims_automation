@@ -197,6 +197,21 @@ def test_recent_senders_uses_one_indexed_lookup(monkeypatch):
     assert "RIGHT(" not in sql and "REPLACE(" not in sql
     assert "template_name = %s" in sql and "status = 'sent'" in sql
     assert params[0] == "recharge_today1"
+    assert "sent_at > NOW() - INTERVAL %s HOUR" in sql
+
+
+def test_dedupe_window_is_computed_by_mysql_not_python(monkeypatch):
+    """The CLI runs in IST; the MySQL session clock is the server zone (EST).
+
+    A Python cutoff compared against ``sent_at`` lands hours away from the
+    column, so the guard would silently never match and repeat a send.
+    """
+    cursor, _ = _recent(monkeypatch, [], hours=6)
+
+    sql, params = cursor.queries[0]
+    assert "sent_at > NOW() - INTERVAL %s HOUR" in sql
+    assert params == ("recharge_today1", 6)
+    assert not any(isinstance(p, datetime) for p in params)
 
 
 def test_manual_send_is_deduped_against_cron_phone_format(monkeypatch):

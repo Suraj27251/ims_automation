@@ -29,12 +29,33 @@ webhooks can find the bubble.
 import logging
 from datetime import datetime
 
+try:  # Python 3.9+
+    from zoneinfo import ZoneInfo
+
+    _INBOX_TZ = ZoneInfo("Asia/Kolkata")
+except Exception:  # pragma: no cover - tzdata unavailable
+    _INBOX_TZ = None
+
 logger = logging.getLogger(__name__)
 
 SENDER_AI = "ai"          # automated / system message, rendered with an AI badge
 SENDER_HUMAN = "human"    # operator-sent message
 MESSAGE_TYPE_TEXT = "text"
 STATUS_SENT = "sent"
+
+
+def _inbox_now() -> datetime:
+    """Naive IST wall-clock timestamp, the clock the inbox app stores.
+
+    The inbox app writes ``whatsapp_conversations`` times in IST while
+    ``whatsapp_messages`` follows the MySQL session clock (``SYSTEM``, i.e. EST
+    on this cPanel host). Stamping the sidebar preview with ``NOW()`` therefore
+    recorded the reminder hours in the past and pushed it down the sidebar, so
+    the preview is written on the inbox app's clock instead.
+    """
+    if _INBOX_TZ is not None:
+        return datetime.now(_INBOX_TZ).replace(tzinfo=None)
+    return datetime.now()
 
 
 def normalize_inbox_phone(mobile) -> str:
@@ -137,6 +158,7 @@ def record_outbound_reminder(config, phone, customer_name, message_text,
         return {"status": "skipped_empty_text", "phone": normalized}
 
     name = (customer_name or "").strip() or normalized
+    stamp = _inbox_now()
 
     with get_db_cursor(config) as cursor:
         conversation_id, opted_out = _find_conversation(cursor, normalized)
@@ -153,9 +175,9 @@ def record_outbound_reminder(config, phone, customer_name, message_text,
                     (phone, customer_name, last_message, last_message_at,
                      unread_count, ai_replied, ai_enabled, human_takeover,
                      created_at, updated_at)
-                VALUES (%s, %s, %s, NOW(), 0, 0, 1, 0, NOW(), NOW())
+                VALUES (%s, %s, %s, %s, 0, 0, 1, 0, %s, %s)
                 """,
-                (normalized, name, text),
+                (normalized, name, text, stamp, stamp, stamp),
             )
             conversation_id = cursor.lastrowid
 
@@ -189,9 +211,9 @@ def record_outbound_reminder(config, phone, customer_name, message_text,
                     (phone, customer_name, last_message, last_message_at,
                      unread_count, ai_replied, ai_enabled, human_takeover,
                      created_at, updated_at)
-                VALUES (%s, %s, %s, NOW(), 0, 0, 1, 0, NOW(), NOW())
+                VALUES (%s, %s, %s, %s, 0, 0, 1, 0, %s, %s)
                 """,
-                (normalized, name, text),
+                (normalized, name, text, stamp, stamp, stamp),
             )
             conversation_id = cursor.lastrowid
             wamid = whatsapp_message_id or reminder_message_id(conversation_id)
@@ -220,11 +242,11 @@ def record_outbound_reminder(config, phone, customer_name, message_text,
             """
             UPDATE whatsapp_conversations
             SET last_message = %s,
-                last_message_at = NOW(),
-                updated_at = NOW()
+                last_message_at = %s,
+                updated_at = %s
             WHERE id = %s
             """,
-            (text, conversation_id),
+            (text, stamp, stamp, conversation_id),
         )
 
     logger.info(
